@@ -143,6 +143,8 @@ gh run download <run-number> --name openwrt-tr3600-v1-<run-number>
 
 或在仓库 Actions 页面点 `Build OpenWrt for Cudy TR3600 v1` → Run workflow。
 
+构建成功后会自动创建 Release `build-<运行编号>`，附件包含 sysupgrade、initramfs、包清单和校验和，正文写入构建来源。
+
 ## 已知事项
 
 - 仅支持 TR3600 v1（MT7987B + MT7990AN）

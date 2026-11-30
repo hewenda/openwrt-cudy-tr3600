@@ -19,6 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    permissions:
+      contents: write
     steps:
       - name: 检出仓库
         uses: actions/checkout@v4
@@ -144,6 +146,20 @@ jobs:
             openwrt/bin/targets/mediatek/filogic/sha256sums
             openwrt/sources.txt
           if-no-files-found: error
+
+      - name: 发布到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="build-${{ github.run_number }}"
+          # 固件、校验和、包清单作为附件；源码版本写进正文
+          gh release create "$tag" \
+            --title "Cudy TR3600 v1 $tag" \
+            --notes-file openwrt/sources.txt \
+            openwrt/bin/targets/mediatek/filogic/*-squashfs-sysupgrade.bin \
+            openwrt/bin/targets/mediatek/filogic/*-initramfs-kernel.bin \
+            openwrt/bin/targets/mediatek/filogic/*.manifest \
+            openwrt/bin/targets/mediatek/filogic/sha256sums
 
       - name: 上传构建日志
         if: always()
