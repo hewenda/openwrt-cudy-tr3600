@@ -21,7 +21,7 @@ packages/                    # 本地第三方插件源码
 
 | 应用 | 说明 |
 |---|---|
-| PPPoE | 拨号（账号密码留空，刷机后在 LuCI 填） |
+| PPPoE | 拨号（默认 DHCP 直连，需 PPPoE 在 LuCI 改协议） |
 | USB 热点 | `luci-app-usb-tethering`，选手机网卡一键配置 DHCP 接口与防火墙，默认关闭 |
 | 硬件管家 | `luci-app-tr3600-manager`，灯光开关、风扇档位、散热保护 |
 | Tailscale | 组网 / 子网路由 / 出口节点 |
@@ -36,12 +36,11 @@ packages/                    # 本地第三方插件源码
 
 首次启动自动写入（保留配置升级不覆盖）：
 
-- WAN：PPPoE 双栈，MTU 1492
+- WAN：DHCP 双栈直连（`device eth0`）；要 PPPoE 自行在 LuCI 改
 - LAN：192.168.10.1/24，DHCP 100-250
 - IPv6：relay 模式，LAN 沿用上游前缀
 - NTP 服务器用 IP（223.5.5.5 / 119.29.29.29），不依赖 DNS
 - LuCI 登录会话 7 天
-- U-Boot 环境指向 UBI 卷 `u-boot-env`
 - 软件源：腾讯云镜像 `releases/25.12.6`
 - 无 RTC：启动时恢复上次关机时间或构建时间
 
@@ -119,9 +118,6 @@ uci commit luci
 # 装 Nikki（需先联网）
 apk update
 apk add nikki luci-app-nikki luci-i18n-nikki-zh-cn
-
-# 确认 U-Boot 环境可读，别急着 fw_setenv
-fw_printenv | head
 
 # 确认时间恢复脚本已注册（应出现 S01lasttime / K89lasttime）
 ls /etc/rc.d/ | grep lasttime

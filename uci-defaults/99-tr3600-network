@@ -1,18 +1,14 @@
 #!/bin/sh
-# 首启网络配置：WAN PPPoE 双栈 + LAN DHCP + IPv6 relay
+# 首启网络配置：WAN DHCP + LAN DHCP + IPv6 relay
 # 已应用过（保留配置升级）则整体跳过，不去动现有配置
 
-# 已应用过就不再覆盖（含手工改过 wan 协议的情况）
 [ "$(uci -q get network.globals.tr3600_cfg)" = '1' ] && exit 0
 
-# WAN：PPPoE，账号密码留空，刷机后在 LuCI 里填
-uci set network.wan.proto='pppoe'
-uci set network.wan.device='wan'
-uci set network.wan.username=''
-uci set network.wan.password=''
+# WAN：DHCP 直连；需要 PPPoE 时在 LuCI 里改
+uci set network.wan.proto='dhcp'
+uci set network.wan.device='eth0'
 uci set network.wan.ipv6='1'
 uci set network.wan.peerdns='1'
-uci set network.wan.mtu='1492'
 
 # LAN：IPv4 DHCP
 uci set network.lan.ipaddr='192.168.10.1'

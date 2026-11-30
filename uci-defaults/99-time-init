@@ -1,5 +1,0 @@
-#!/bin/sh
-# 首启按构建时间对表，并注册开机时间恢复
-TZ=UTC0 date -s "$(cat /etc/build_time)" >/dev/null 2>&1
-/etc/init.d/lasttime enable
-exit 0
