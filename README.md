@@ -28,7 +28,7 @@ packages/                    # 本地第三方插件源码
 | OpenVPN | 客户端与服务端 |
 | USB 存储 | ext4 / exfat / ntfs3 + 挂载管理 |
 | 终端与工具 | ttyd、htop、nano |
-| 流量统计 | nlbwmon，按主机统计上传/下载（数据默认在内存盘，重启清空） |
+| 流量统计 | nlbwmon，按主机统计上传/下载（数据库在 `/etc/nlbwmon`，限 3000 条 / 4 代、压缩） |
 | 主题 | Vantage |
 | Nikki | 仅预置软件源，未预装 |
 
@@ -44,6 +44,9 @@ packages/                    # 本地第三方插件源码
 - U-Boot 环境指向 UBI 卷 `u-boot-env`
 - 软件源：腾讯云镜像 `releases/25.12.6`
 - 无 RTC：启动时恢复上次关机时间或构建时间
+
+- 无线：只开 5G AP，SSID `openwrt`，**无密码**，`country=CN`（2.4G 保持关闭）
+- 流量统计：nlbwmon 数据库放 `/etc/nlbwmon`
 
 USB 共享不预配置：刷机后到 LuCI「网络 → USB 热点」选手机网卡启用。Tailscale、OpenVPN、Nikki 只装包，不做任何配置。
 
@@ -151,4 +154,6 @@ gh run download <run-number> --name openwrt-tr3600-v1-<run-number>
 - 软件源版本固定为 25.12.6，上游发新版需改 `config.seed` 里的 `CONFIG_VERSION_REPO`；kmod 类包与本固件内核 ABI 不一致时装不上属正常
 - 断电重启会回落到构建时间（NTP 起来后自动校正）
 - 硬件管家的风扇档位走内核 cooling device，与 DTS 温控共用同一个接口，手动设置会被温度阈值再次覆盖
+- 默认 WiFi 是开放网络（无密码），确认能用后立刻在 LuCI 里加密码或关闭无线
+- 默认国家码 `CN`，在其他地区要改（`uci set wireless.radioX.country=XX`），否则当地允许的信道与 5G 高段可能起不来
 - 256MB NAND 双镜像，单槽可用约 100-110MB

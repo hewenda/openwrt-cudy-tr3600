@@ -2,7 +2,8 @@
 # 首启网络配置：WAN PPPoE 双栈 + LAN DHCP + IPv6 relay
 # 已应用过（保留配置升级）则整体跳过，不去动现有配置
 
-[ "$(uci -q get network.wan.proto)" = 'pppoe' ] && exit 0
+# 已应用过就不再覆盖（含手工改过 wan 协议的情况）
+[ "$(uci -q get network.globals.tr3600_cfg)" = '1' ] && exit 0
 
 # WAN：PPPoE，账号密码留空，刷机后在 LuCI 里填
 uci set network.wan.proto='pppoe'
@@ -44,6 +45,7 @@ for i in wan wan6; do
 	uci set "dhcp.$i.ndp=relay"
 done
 
+uci set network.globals.tr3600_cfg='1'
 uci commit network
 uci commit dhcp
 uci commit system

@@ -1,0 +1,10 @@
+#!/bin/sh
+[ -f /etc/config/nlbwmon ] || exit 0
+# nlbwmon 数据库从内存盘挪到 flash，并限制条目与代数控制占用
+uci set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
+uci set nlbwmon.@nlbwmon[0].database_limit='3000'
+uci set nlbwmon.@nlbwmon[0].database_generations='4'
+uci set nlbwmon.@nlbwmon[0].database_compress='1'
+uci commit nlbwmon
+mkdir -p /etc/nlbwmon
+exit 0
