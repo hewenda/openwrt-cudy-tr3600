@@ -44,7 +44,7 @@ packages/                    # 本地第三方插件源码
 - 软件源：腾讯云镜像 `releases/25.12.6`
 - 无 RTC：启动时恢复上次关机时间或构建时间
 
-- 无线：只开 5G AP，SSID `openwrt`，**无密码**，`country=CN`（2.4G 保持关闭）
+- 无线：只开 5G AP，SSID `OpenWrt-5G`，**无密码**，`country=CN`（2.4G 保持关闭）
 - 流量统计：nlbwmon 数据库放 `/etc/nlbwmon`
 
 USB 共享不预配置：刷机后到 LuCI「网络 → USB 热点」选手机网卡启用。Tailscale、OpenVPN、Nikki 只装包，不做任何配置。
