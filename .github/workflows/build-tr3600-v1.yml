@@ -3,14 +3,26 @@ name: Build OpenWrt for Cudy TR3600 v1
 on:
   workflow_dispatch:
   push:
-    paths:
-      - '.github/workflows/build-tr3600-v1.yml'
+    paths-ignore:
+      - '**.md'
+
+env:
+  # 所有外部依赖固定到提交，避免上游更新导致同一份配置编出不同结果
+  DEVICE_SUPPORT_COMMIT: 046aec0dccd90f5a156cb8e9725c121c81955dd3
+  FIXES_COMMIT: a9aa917c3a3fe3a2fb88572b77aea4f48a635549
+  VANTAGE_COMMIT: a2e2eec03371fcd48824892301604bda8813d419
+  DEVICE_FIXES_PATCH: https://raw.githubusercontent.com/hyqhyq3/openwrt-cudy-tr3600/a9aa917c3a3fe3a2fb88572b77aea4f48a635549/cudy-tr3600-v1-fixes.patch
+  # 256MB NAND 双镜像，单槽可用的保守上限
+  MAX_IMAGE_BYTES: 104857600
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
       - name: 清理磁盘
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -25,251 +37,101 @@ jobs:
             gettext git libncurses-dev libssl-dev rsync unzip zlib1g-dev \
             file wget curl xz-utils libelf-dev swig ca-certificates cpio time
 
-      - name: 取源码（openwrt-25.12 + PR#24596 + 硬件修复 patch）
+      - name: 取源码并打设备补丁
         run: |
           git clone --depth 1 -b openwrt-25.12 https://github.com/openwrt/openwrt.git
           cd openwrt
-          git fetch --depth 1 origin pull/24596/head
-          git checkout -f FETCH_HEAD
-          curl -fsSL -o /tmp/fixes.patch \
-            https://raw.githubusercontent.com/hyqhyq3/openwrt-cudy-tr3600/main/cudy-tr3600-v1-fixes.patch
-          git apply -v --3way /tmp/fixes.patch || patch -p1 --fuzz=3 < /tmp/fixes.patch
-      - name: 写入首启配置（仅首刷/升级首启生效）
-        run: |
-          mkdir -p openwrt/files/etc/uci-defaults openwrt/files/etc/init.d
 
-          # 构建时刻，无 RTC 时的启动时间兵底
+          # 设备支持（PR#24596，固定提交）
+          curl -fsSL -o /tmp/device.patch \
+            "https://github.com/openwrt/openwrt/commit/$DEVICE_SUPPORT_COMMIT.patch"
+          git apply -v --3way /tmp/device.patch || patch -p1 --fuzz=3 < /tmp/device.patch
+
+          # 社区真机修复：LED 颜色、风扇 PWM、温控档位、WiFi MAC 布局
+          curl -fsSL -o /tmp/fixes.patch "$DEVICE_FIXES_PATCH"
+          git apply -v --3way /tmp/fixes.patch || patch -p1 --fuzz=3 < /tmp/fixes.patch
+
+          grep -q cudy_tr3600-v1 target/linux/mediatek/image/filogic.mk \
+            || { echo "设备支持未生效"; exit 1; }
+
+      - name: 放入本地包与首启配置
+        run: |
+          mkdir -p openwrt/package
+          cp -r packages/* openwrt/package/
+
+          mkdir -p openwrt/files/etc/uci-defaults
+          cp uci-defaults/* openwrt/files/etc/uci-defaults/
+          cp -r files/. openwrt/files/
+          chmod 755 openwrt/files/etc/uci-defaults/* openwrt/files/etc/init.d/lasttime
+
+          # 构建时刻，作为无 RTC 时的启动时间兜底
           TZ=UTC0 date -u '+%Y-%m-%d %H:%M:%S' > openwrt/files/etc/build_time
 
-          cat > openwrt/files/etc/uci-defaults/99-tr3600-network <<'SCRIPT'
-          #!/bin/sh
-          # 首启网络配置：WAN PPPoE 双栈 + LAN DHCP + USB 上行 + IPv6 relay
-          # 已应用过（保留配置升级）则整体跳过，不去动现有配置
-
-          [ "$(uci -q get network.wan.proto)" = 'pppoe' ] && exit 0
-
-          # WAN：PPPoE，账号密码留空，刷机后在 LuCI 里填
-          uci set network.wan.proto='pppoe'
-          uci set network.wan.device='wan'
-          uci set network.wan.username=''
-          uci set network.wan.password=''
-          uci set network.wan.ipv6='1'
-          uci set network.wan.peerdns='1'
-          uci set network.wan.mtu='1492'
-
-          # USB 上行：usb0 为 RNDIS/NCM 类（手机、随身 WiFi），wwan0 为 QMI 模组
-          # 设备不存在时 netifd 跳过该接口，metric 20 低于 PPPoE 的 0
-          for dev in usb0 wwan0; do
-            case "$dev" in
-              usb0) name=usbwan ;;
-              wwan0) name=wwanwan ;;
-            esac
-            uci set "network.$name=interface"
-            uci set "network.$name.proto=dhcp"
-            uci set "network.$name.device=$dev"
-            uci set "network.$name.metric=20"
-            uci set "network.$name.peerdns=0"
-          done
-
-          # 防火墙：两条 USB 上行并入 wan zone
-          ZONE=''
-          i=0
-          while uci -q get "firewall.@zone[$i]" >/dev/null; do
-            [ "$(uci -q get "firewall.@zone[$i].name")" = 'wan' ] && { ZONE="@zone[$i]"; break; }
-            i=$((i + 1))
-          done
-          if [ -n "$ZONE" ]; then
-            for name in usbwan wwanwan; do
-              uci -q show "firewall.$ZONE.network" | grep -q "network='$name'" ||
-                uci add_list "firewall.$ZONE.network=$name"
-            done
-          fi
-
-          # LAN：IPv4 DHCP
-          uci set network.lan.ipaddr='192.168.10.1'
-          uci set network.lan.netmask='255.255.255.0'
-          uci -q delete network.lan.ip6assign
-          uci set dhcp.lan.ignore='0'
-          uci set dhcp.lan.start='100'
-          uci set dhcp.lan.limit='150'
-          uci set dhcp.lan.leasetime='12h'
-
-          # NTP 用 IP，避免开机时 DNS 未就绪
-          uci -q delete system.ntp.server
-          uci add_list system.ntp.server='223.5.5.5'
-          uci add_list system.ntp.server='119.29.29.29'
-          uci set system.ntp.enabled='1'
-
-          # IPv6 relay：LAN 直接沿用上游 /64
-          uci set dhcp.lan.ra='relay'
-          uci set dhcp.lan.dhcpv6='relay'
-          uci set dhcp.lan.ndp='relay'
-          uci set dhcp.lan.master='1'
-
-          for i in wan wan6 usbwan wwanwan; do
-            uci set "dhcp.$i=dhcp"
-            uci set "dhcp.$i.interface=$i"
-            uci set "dhcp.$i.ignore='1'"
-            uci set "dhcp.$i.master='1'"
-            uci set "dhcp.$i.ra='relay'"
-            uci set "dhcp.$i.dhcpv6='relay'"
-            uci set "dhcp.$i.ndp='relay'"
-          done
-
-          uci commit network
-          uci commit firewall
-          uci commit dhcp
-          uci commit system
-          exit 0
-          SCRIPT
-
-          chmod 755 openwrt/files/etc/uci-defaults/99-tr3600-network
-
-          # LuCI 登录会话 7 天（默认 3600 秒），rpcd 的 ubus 令牌同步放宽
-          cat > openwrt/files/etc/uci-defaults/99-luci-session <<'SCRIPT2'
-          #!/bin/sh
-          uci set luci.sauth.sessiontime='604800'
-          uci set rpcd.@rpcd[0].timeout='604800'
-          uci commit luci
-          uci commit rpcd
-          exit 0
-          SCRIPT2
-
-          chmod 755 openwrt/files/etc/uci-defaults/99-luci-session
-
-          # U-Boot 环境在 UBI 卷 u-boot-env，装上 fw_printenv/fw_setenv 的指向
-          cat > openwrt/files/etc/uci-defaults/99-tr3600-env <<'SCRIPT3'
-          #!/bin/sh
-          uci -q get ubootenv.@ubootenv[0].dev >/dev/null && exit 0
-          . /lib/uboot-envtools.sh
-          . /lib/upgrade/nand.sh
-          envubi=$(nand_find_ubi ubi)
-          envdev=/dev/$(nand_find_volume "$envubi" u-boot-env)
-          [ -b "$envdev" ] || exit 1
-          ubootenv_add_uci_config "$envdev" '0x0' '0x80000' '0x80000' '1'
-          exit 0
-          SCRIPT3
-
-          chmod 755 openwrt/files/etc/uci-defaults/99-tr3600-env
-
-          # 无 RTC：启动时用上次关机时间或构建时间兵底
-          cat > openwrt/files/etc/init.d/lasttime <<'SCRIPT4'
-          #!/bin/sh /etc/rc.common
-          START=01
-          STOP=89
-
-          start() {
-          	for f in /etc/lasttime /etc/build_time; do
-          		[ -s "$f" ] || continue
-          		TZ=UTC0 date -s "$(cat "$f")" >/dev/null 2>&1 && return 0
-          	done
-          }
-
-          stop() {
-          	TZ=UTC0 date -u '+%Y-%m-%d %H:%M:%S' > /etc/lasttime
-          }
-          SCRIPT4
-
-          chmod 755 openwrt/files/etc/init.d/lasttime
-
-          # 首启用构建时间对一次表，并注册开机恢复
-          cat > openwrt/files/etc/uci-defaults/99-time-init <<'SCRIPT5'
-          #!/bin/sh
-          TZ=UTC0 date -s "$(cat /etc/build_time)" >/dev/null 2>&1
-          /etc/init.d/lasttime enable
-          exit 0
-          SCRIPT5
-
-          chmod 755 openwrt/files/etc/uci-defaults/99-time-init
-
-      - name: 预置 nikki 软件源
-        run: |
-          # nikki 官方只发布签名 apk 仓库，无源码 feed，刷机后 apk add 即可
-          mkdir -p openwrt/files/etc/apk/keys openwrt/files/etc/apk/repositories.d
-          curl -fsSL -o openwrt/files/etc/apk/keys/nikki.pem \
-            https://nikkinikki.pages.dev/public-key.pem
-          echo 'https://nikkinikki.pages.dev/openwrt-25.12/aarch64_cortex-a53/nikki/packages.adb' \
-            > openwrt/files/etc/apk/repositories.d/customfeeds.list
-
-      - name: 软件源与配置
+      - name: 更新软件源
         run: |
           cd openwrt
-          echo 'src-git qmodem https://github.com/FUjr/QModem.git;main' >> feeds.conf.default
-          echo 'src-git vantage https://github.com/anothaDev/luci-theme-vantage.git;main' >> feeds.conf.default
+          echo 'src-git vantage https://github.com/anothaDev/luci-theme-vantage.git;main' \
+            >> feeds.conf.default
           ./scripts/feeds update -a
+
+          # 主题固定到提交，不跟 main 漂移
+          git -C feeds/vantage fetch --depth 1 origin "$VANTAGE_COMMIT"
+          git -C feeds/vantage checkout -q "$VANTAGE_COMMIT"
+          echo "theme-vantage @ $(git -C feeds/vantage rev-parse --short HEAD)"
+
           ./scripts/feeds install -a
 
-          cat > .config <<'EOF'
-          CONFIG_TARGET_mediatek=y
-          CONFIG_TARGET_mediatek_filogic=y
-          CONFIG_TARGET_mediatek_filogic_DEVICE_cudy_tr3600-v1=y
-          EOF
-          make defconfig
-
-          cat >> .config <<'EOF'
-          # 中文界面
-          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
-          CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
-          # PPPoE
-          CONFIG_PACKAGE_ppp=y
-          CONFIG_PACKAGE_kmod-pppoe=y
-          CONFIG_PACKAGE_ppp-mod-pppoe=y
-          CONFIG_PACKAGE_luci-proto-ppp=y
-          # USB 共享上网 / 随身 WiFi
-          CONFIG_PACKAGE_kmod-usb-net-rndis=y
-          CONFIG_PACKAGE_kmod-usb-net-cdc-ncm=y
-          CONFIG_PACKAGE_kmod-usb-net-cdc-ether=y
-          CONFIG_PACKAGE_kmod-usb-net-ipheth=y
-          CONFIG_PACKAGE_kmod-usb-net-qmi-wwan=y
-          CONFIG_PACKAGE_kmod-usb-net-cdc-mbim=y
-          CONFIG_PACKAGE_kmod-usb-serial-option=y
-          CONFIG_PACKAGE_usb-modeswitch=y
-          CONFIG_PACKAGE_uqmi=y
-          CONFIG_PACKAGE_umbim=y
-          # 隧道 / 组网
-          CONFIG_PACKAGE_kmod-tun=y
-          CONFIG_PACKAGE_tailscale=y
-          CONFIG_PACKAGE_luci-app-tailscale-community=y
-          CONFIG_PACKAGE_luci-i18n-tailscale-community-zh-cn=y
-          CONFIG_PACKAGE_openvpn-openssl=y
-          CONFIG_PACKAGE_luci-app-openvpn=y
-          CONFIG_PACKAGE_luci-i18n-openvpn-zh-cn=y
-          # QModem 拨号管理
-          CONFIG_PACKAGE_qmodem=y
-          CONFIG_PACKAGE_luci-app-qmodem-next=y
-          # USB 存储与常用工具
-          CONFIG_PACKAGE_block-mount=y
-          CONFIG_PACKAGE_kmod-usb-storage=y
-          CONFIG_PACKAGE_kmod-fs-ext4=y
-          CONFIG_PACKAGE_kmod-fs-exfat=y
-          CONFIG_PACKAGE_kmod-fs-ntfs3=y
-          CONFIG_PACKAGE_htop=y
-          CONFIG_PACKAGE_nano=y
-          CONFIG_PACKAGE_luci-app-ttyd=y
-          # 主题
-          CONFIG_PACKAGE_luci-theme-vantage=y
-          # 软件源：腾讯云镜像（固定 25.12.6，升级时手动改）
-          CONFIG_VERSION_REPO="https://mirrors.cloud.tencent.com/openwrt/releases/25.12.6"
-          # 流控（满载时压延迟，吃 CPU）
-          # CONFIG_PACKAGE_luci-app-sqm=y
-          EOF
+      - name: 应用配置并检查
+        run: |
+          cd openwrt
+          cp ../config.seed .config
           make defconfig
 
           grep -q 'CONFIG_TARGET_mediatek_filogic_DEVICE_cudy_tr3600-v1=y' .config \
             || { echo "设备配置丢失"; exit 1; }
-          grep -q 'mirrors.cloud.tencent.com' .config || echo "警告: 软件源未生效"
-          grep -q "CONFIG_VERSION_REPO=\"https://mirrors.cloud.tencent.com" .config \
-            || echo "警告: CONFIG_VERSION_REPO 被 defconfig 丢弃"
-          for p in ppp-mod-pppoe qmodem luci-app-qmodem-next kmod-usb-net-rndis tailscale luci-app-tailscale-community openvpn-openssl luci-theme-vantage; do
-            grep -q "CONFIG_PACKAGE_$p=y" .config || echo "警告: $p 未选中"
+          grep -q 'mirrors.cloud.tencent.com' .config \
+            || echo "警告: 软件源未生效"
+
+          missing=0
+          for p in luci-app-usb-tethering luci-app-tr3600-manager luci-theme-vantage \
+                   ppp-mod-pppoe kmod-pppoe luci-proto-ppp nlbwmon luci-app-nlbwmon; do
+            grep -q "CONFIG_PACKAGE_$p=y" .config || { echo "缺少包: $p"; missing=1; }
           done
+          [ "$missing" = 0 ] || exit 1
+
+      - name: 记录构建来源
+        run: |
+          cd openwrt
+          {
+            echo "openwrt: openwrt-25.12 @ $(git rev-parse HEAD)"
+            echo "device-support: $DEVICE_SUPPORT_COMMIT"
+            echo "device-fixes: $FIXES_COMMIT"
+            echo "theme-vantage: $VANTAGE_COMMIT"
+            echo "config-seed-sha256: $(sha256sum ../config.seed | cut -d' ' -f1)"
+            echo "local-packages:"
+            for m in ../packages/*/Makefile; do
+              echo "  $(basename "$(dirname "$m")") $(sed -n 's/^PKG_VERSION:=//p' "$m")"
+            done
+          } > sources.txt
+          cat sources.txt
 
       - name: 下载源码包
         run: cd openwrt && make -j$(nproc) download
 
       - name: 编译
-        run: cd openwrt && make -j$(nproc) V=s
+        run: |
+          set -o pipefail
+          cd openwrt
+          make -j$(nproc) V=s 2>&1 | tee build.log
+
+      - name: 检查产物
+        run: |
+          cd openwrt
+          bin=$(ls bin/targets/mediatek/filogic/*-squashfs-sysupgrade.bin)
+          size=$(stat -c %s "$bin")
+          echo "$(basename "$bin") $((size / 1024 / 1024)) MiB"
+          [ "$size" -lt "$MAX_IMAGE_BYTES" ] \
+            || { echo "固件超过单槽上限 $((MAX_IMAGE_BYTES / 1024 / 1024)) MiB"; exit 1; }
 
       - name: 上传固件
         uses: actions/upload-artifact@v4
@@ -278,5 +140,16 @@ jobs:
           path: |
             openwrt/bin/targets/mediatek/filogic/*sysupgrade.bin
             openwrt/bin/targets/mediatek/filogic/*initramfs-kernel.bin
+            openwrt/bin/targets/mediatek/filogic/*.manifest
             openwrt/bin/targets/mediatek/filogic/sha256sums
+            openwrt/sources.txt
           if-no-files-found: error
+
+      - name: 上传构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.run_number }}
+          path: openwrt/build.log
+          if-no-files-found: ignore
+          retention-days: 30

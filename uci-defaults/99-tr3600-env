@@ -1,0 +1,10 @@
+#!/bin/sh
+# U-Boot 环境位于 UBI 卷 u-boot-env，配好 fw_printenv/fw_setenv 的指向
+uci -q get ubootenv.@ubootenv[0].dev >/dev/null && exit 0
+. /lib/uboot-envtools.sh
+. /lib/upgrade/nand.sh
+envubi=$(nand_find_ubi ubi)
+envdev=/dev/$(nand_find_volume "$envubi" u-boot-env)
+[ -b "$envdev" ] || exit 1
+ubootenv_add_uci_config "$envdev" '0x0' '0x80000' '0x80000' '1'
+exit 0

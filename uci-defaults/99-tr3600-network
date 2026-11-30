@@ -1,0 +1,50 @@
+#!/bin/sh
+# 首启网络配置：WAN PPPoE 双栈 + LAN DHCP + IPv6 relay
+# 已应用过（保留配置升级）则整体跳过，不去动现有配置
+
+[ "$(uci -q get network.wan.proto)" = 'pppoe' ] && exit 0
+
+# WAN：PPPoE，账号密码留空，刷机后在 LuCI 里填
+uci set network.wan.proto='pppoe'
+uci set network.wan.device='wan'
+uci set network.wan.username=''
+uci set network.wan.password=''
+uci set network.wan.ipv6='1'
+uci set network.wan.peerdns='1'
+uci set network.wan.mtu='1492'
+
+# LAN：IPv4 DHCP
+uci set network.lan.ipaddr='192.168.10.1'
+uci set network.lan.netmask='255.255.255.0'
+uci -q delete network.lan.ip6assign
+uci set dhcp.lan.ignore='0'
+uci set dhcp.lan.start='100'
+uci set dhcp.lan.limit='150'
+uci set dhcp.lan.leasetime='12h'
+
+# NTP 用 IP，避免开机时 DNS 未就绪
+uci -q delete system.ntp.server
+uci add_list system.ntp.server='223.5.5.5'
+uci add_list system.ntp.server='119.29.29.29'
+uci set system.ntp.enabled='1'
+
+# IPv6 relay：LAN 直接沿用上游 /64
+uci set dhcp.lan.ra='relay'
+uci set dhcp.lan.dhcpv6='relay'
+uci set dhcp.lan.ndp='relay'
+uci set dhcp.lan.master='1'
+
+for i in wan wan6; do
+	uci set "dhcp.$i=dhcp"
+	uci set "dhcp.$i.interface=$i"
+	uci set "dhcp.$i.ignore=1"
+	uci set "dhcp.$i.master=1"
+	uci set "dhcp.$i.ra=relay"
+	uci set "dhcp.$i.dhcpv6=relay"
+	uci set "dhcp.$i.ndp=relay"
+done
+
+uci commit network
+uci commit dhcp
+uci commit system
+exit 0

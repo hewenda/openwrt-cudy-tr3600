@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# 无 RTC：启动时恢复上次关机时间或构建时间，关机时保存当前时刻
+START=01
+STOP=89
+
+start() {
+	for f in /etc/lasttime /etc/build_time; do
+		[ -s "$f" ] || continue
+		TZ=UTC0 date -s "$(cat "$f")" >/dev/null 2>&1 && return 0
+	done
+}
+
+stop() {
+	TZ=UTC0 date -u '+%Y-%m-%d %H:%M:%S' > /etc/lasttime
+}
