@@ -134,7 +134,7 @@ jobs:
           cd openwrt
           make -j$(nproc) V=s 2>&1 | tee build.log
 
-      - name: 检查产物
+      - name: 检查产物并确定版本号
         run: |
           cd openwrt
           bin=$(ls bin/targets/mediatek/filogic/*-squashfs-sysupgrade.bin)
@@ -143,10 +143,17 @@ jobs:
           [ "$size" -lt "$MAX_IMAGE_BYTES" ] \
             || { echo "固件超过单槽上限 $((MAX_IMAGE_BYTES / 1024 / 1024)) MiB"; exit 1; }
 
+          # 版本号：从构建树的实际版本文件读（openwrt-25.12 分支）
+          rel=$(cat version 2>/dev/null | tr -d '[:space:]')
+          [ -z "$rel" ] && rel=$(sed -n 's/^DISTRIB_RELEASE='\''//;s/'\''$//p' staging_dir/target-*/*/root-*/etc/openwrt_release 2>/dev/null | head -1)
+          [ -z "$rel" ] && rel="25.12-SNAPSHOT"
+          echo "version=$rel" >> "$GITHUB_ENV"
+          echo "版本号: $rel"
+
       - name: 上传固件
         uses: actions/upload-artifact@v4
         with:
-          name: openwrt-tr3600-v1-${{ github.run_number }}
+          name: openwrt-${{ env.version }}-${{ github.run_number }}
           path: |
             openwrt/bin/targets/mediatek/filogic/*sysupgrade.bin
             openwrt/bin/targets/mediatek/filogic/*initramfs-kernel.bin
@@ -159,8 +166,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="build-${{ github.run_number }}"
-          # 固件、校验和、包清单作为附件；源码版本写进正文
+          tag="build-${{ env.version }}"
+          # 同名版本号 release 只留一个，先删旧
+          gh release delete "$tag" --yes 2>/dev/null || true
           gh release create "$tag" \
             --title "Cudy TR3600 v1 $tag" \
             --notes-file openwrt/sources.txt \
