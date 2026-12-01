@@ -104,7 +104,7 @@ jobs:
           missing=0
           for p in luci-app-usb-tethering luci-app-tr3600-manager luci-theme-vantage \
                    ppp-mod-pppoe kmod-pppoe luci-proto-ppp nlbwmon luci-app-nlbwmon \
-                   wpad-mbedtls; do
+                   wpad-mbedtls kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-dummy; do
             grep -q "CONFIG_PACKAGE_$p=y" .config || { echo "缺少包: $p"; missing=1; }
           done
           [ "$missing" = 0 ] || exit 1
