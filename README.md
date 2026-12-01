@@ -24,13 +24,10 @@ packages/                    # 本地第三方插件源码
 | PPPoE | 拨号（默认 DHCP 直连，需 PPPoE 在 LuCI 改协议） |
 | USB 热点 | `luci-app-usb-tethering`，选手机网卡一键配置 DHCP 接口与防火墙，默认关闭 |
 | 硬件管家 | `luci-app-tr3600-manager`，灯光开关、风扇档位、散热保护 |
-| Tailscale | 组网 / 子网路由 / 出口节点 |
-| OpenVPN | 客户端与服务端 |
 | USB 存储 | ext4 / exfat / ntfs3 + 挂载管理 |
 | 终端与工具 | ttyd、htop、nano |
 | 流量统计 | nlbwmon，按主机统计上传/下载（数据库在 `/etc/nlbwmon`，限 3000 条 / 4 代、压缩） |
 | 主题 | Vantage |
-| Nikki | 仅预置软件源，未预装 |
 
 ## 默认配置
 
@@ -39,7 +36,8 @@ packages/                    # 本地第三方插件源码
 - WAN：DHCP 双栈直连（`device eth0`）；要 PPPoE 自行在 LuCI 改
 - LAN：192.168.10.1/24，DHCP 100-250
 - IPv6：relay 模式，LAN 沿用上游前缀
-- NTP 服务器用 IP（223.5.5.5 / 119.29.29.29），不依赖 DNS
+- 时区 Asia/Shanghai
+- NTP 服务器 ntp.aliyun.com / ntp.tencent.com / cn.pool.ntp.org（域名解析，WAN DNS 就绪后才同步）
 - LuCI 登录会话 7 天
 - 软件源：腾讯云镜像 `releases/25.12.6`
 - 无 RTC：启动时恢复上次关机时间或构建时间
@@ -47,7 +45,7 @@ packages/                    # 本地第三方插件源码
 - 无线：只开 5G AP，SSID `OpenWrt-5G`，**无密码**，`country=CN`（2.4G 保持关闭）
 - 流量统计：nlbwmon 数据库放 `/etc/nlbwmon`
 
-USB 共享不预配置：刷机后到 LuCI「网络 → USB 热点」选手机网卡启用。Tailscale、OpenVPN、Nikki 只装包，不做任何配置。
+USB 共享不预配置：刷机后到 LuCI「网络 → USB 热点」选手机网卡启用。
 
 ## 刷机
 
@@ -115,10 +113,6 @@ uci commit luci
 
 # USB 共享：LuCI → 网络 → USB 热点，选手机网卡后启用
 
-# 装 Nikki（需先联网）
-apk update
-apk add nikki luci-app-nikki luci-i18n-nikki-zh-cn
-
 # 确认时间恢复脚本已注册（应出现 S01lasttime / K89lasttime）
 ls /etc/rc.d/ | grep lasttime
 
@@ -148,7 +142,7 @@ gh run download <run-number> --name openwrt-tr3600-v1-<run-number>
 
 - 仅支持 TR3600 v1（MT7987B + MT7990AN）
 - 软件源版本固定为 25.12.6，上游发新版需改 `config.seed` 里的 `CONFIG_VERSION_REPO`；kmod 类包与本固件内核 ABI 不一致时装不上属正常
-- 断电重启会回落到构建时间（NTP 起来后自动校正）
+- 断电重启会回落到构建时间（拿到 WAN DNS 后 NTP 自动校正）
 - 硬件管家的风扇档位走内核 cooling device，与 DTS 温控共用同一个接口，手动设置会被温度阈值再次覆盖
 - 默认 WiFi 是开放网络（无密码），确认能用后立刻在 LuCI 里加密码或关闭无线
 - 默认国家码 `CN`，在其他地区要改（`uci set wireless.radioX.country=XX`），否则当地允许的信道与 5G 高段可能起不来

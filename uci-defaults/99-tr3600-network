@@ -19,10 +19,15 @@ uci set dhcp.lan.start='100'
 uci set dhcp.lan.limit='150'
 uci set dhcp.lan.leasetime='12h'
 
-# NTP 用 IP，避免开机时 DNS 未就绪
+# 时区 Asia/Shanghai（POSIX TZ 串 CST-8）
+uci set system.@system[0].timezone='CST-8'
+uci set system.@system[0].zonename='Asia/Shanghai'
+
+# NTP 服务器。用域名，需等 dnsmasq 与 WAN DNS 就绪后首次同步才成功
 uci -q delete system.ntp.server
-uci add_list system.ntp.server='223.5.5.5'
-uci add_list system.ntp.server='119.29.29.29'
+uci add_list system.ntp.server='ntp.aliyun.com'
+uci add_list system.ntp.server='ntp.tencent.com'
+uci add_list system.ntp.server='cn.pool.ntp.org'
 uci set system.ntp.enabled='1'
 
 # IPv6 relay：LAN 直接沿用上游 /64
