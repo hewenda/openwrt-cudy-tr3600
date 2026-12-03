@@ -26,6 +26,7 @@ packages/                    # 本地第三方插件源码
 | 硬件管家 | `luci-app-tr3600-manager`，灯光开关、风扇档位、散热保护 |
 | USB 存储 | ext4 / exfat / ntfs3 + 挂载管理 |
 | 终端与工具 | ttyd、htop、nano |
+| 网络调试 | tcpdump、nmap-full（含 NSE 脚本）、avahi-browse/avahi-resolve（含 daemon） |
 | 流量统计 | nlbwmon，按主机统计上传/下载（数据库在 `/etc/nlbwmon`，限 3000 条 / 4 代、压缩） |
 | 主题 | Vantage |
 

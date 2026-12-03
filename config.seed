@@ -75,6 +75,13 @@ CONFIG_PACKAGE_htop=y
 CONFIG_PACKAGE_nano=y
 CONFIG_PACKAGE_luci-app-ttyd=y
 
+# 网络调试
+CONFIG_PACKAGE_tcpdump=y
+CONFIG_PACKAGE_nmap-full=y
+CONFIG_PACKAGE_avahi-utils=y
+# avahi-utils 通过 dbus 调用 daemon，没有 daemon 时 browse/resolve 不可用
+CONFIG_PACKAGE_avahi-daemon=y
+
 # 流量统计（按主机统计上传/下载）
 CONFIG_PACKAGE_nlbwmon=y
 CONFIG_PACKAGE_luci-app-nlbwmon=y
