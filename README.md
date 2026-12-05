@@ -2,8 +2,8 @@
 
 ## 版本
 
-- 基底：OpenWrt **25.12**（Linux 6.12）
-- 设备支持：PR #24596，**固定提交** `046aec0d`，不受上游分支漂移影响
+- 基底：OpenWrt 稳定分支（当前 25.12 / Linux 6.12）
+- 设备支持：PR #24596，固定提交 `046aec0d`
 - 修复补丁：hyqhyq3 的真机修复（LED 颜色、风扇 PWM 与温控档位、WiFi MAC 布局）
 - 官方尚未支持该设备，`openwrt-25.12` 与 snapshot 均无 `cudy_tr3600-v1` 目标
 
@@ -40,7 +40,7 @@ packages/                    # 本地第三方插件源码
 - 时区 Asia/Shanghai
 - NTP 服务器 ntp.aliyun.com / ntp.tencent.com / cn.pool.ntp.org（域名解析，WAN DNS 就绪后才同步）
 - LuCI 登录会话 7 天
-- 软件源：腾讯云镜像 `releases/25.12.6`
+- 软件源：腾讯云镜像
 - 无 RTC：启动时恢复上次关机时间或构建时间
 
 - 无线：只开 5G AP，SSID `OpenWrt-5G`，**无密码**，`country=CN`（2.4G 保持关闭）
@@ -73,76 +73,10 @@ scp -O openwrt-mediatek-filogic-cudy_tr3600-v1-squashfs-sysupgrade.bin \
 ssh root@192.168.10.1 'sysupgrade -v /tmp/fw.bin'
 ```
 
-## 救砖
-
-按代价从低到高试，前一步不通再走下一步。
-
-### 1. 还能进系统：failsafe
-
-```sh
-# 断电，按住 reset 上电，等 LED 快闪进入 failsafe
-# 电脑静态 IP 192.168.1.2/24，网线接 LAN 口，浏览器打开 http://192.168.1.1
-ssh root@192.168.1.1 'firstboot -y && reboot'   # 清掉配置重启
-```
-
-### 2. 刷回 Cudy 官方固件（不需要串口）
-
-```sh
-# Cudy 下载页取 m_upgrade_TR3600-R126-*.zip，解出的镜像改名 recovery.bin
-sudo cp m_upgrade_TR3600-R126-*.bin /srv/tftp/recovery.bin
-
-# 电脑静态 IP 192.168.1.88/24，网线接 LAN 口，起 TFTP 服务
-sudo systemctl start tftpd-hpa
-
-# 断电，按住 reset 上电；U-Boot 会自己从 192.168.1.88 拉 recovery.bin
-# 看 TFTP 日志出现下载记录即开始，等它刷完重启
-```
-
-回到原厂后再按上面「刷机」一节重来。
-
-## 刷机后
-
-```sh
-# 填 PPPoE 账号（等效 LuCI → 网络 → 接口 → WAN）
-uci set network.wan.username='宽带账号'
-uci set network.wan.password='宽带密码'
-uci commit network && /etc/init.d/network reload
-
-# 启用 Vantage 主题（等效 LuCI → 系统 → 语言和界面）
-uci set luci.main.mediaurlbase='/luci-static/vantage'
-uci commit luci
-
-# USB 共享：LuCI → 网络 → USB 热点，选手机网卡后启用
-
-# 确认时间恢复脚本已注册（应出现 S01lasttime / K89lasttime）
-ls /etc/rc.d/ | grep lasttime
-
-# 确认软件源可用
-head -3 /etc/apk/repositories.d/distfeeds.list
-apk update
-```
-
-## 构建
-
-```sh
-# 手动触发（需 gh 已登录）
-gh workflow run build-tr3600-v1.yml
-
-# 看最近几次运行
-gh run list --workflow=build-tr3600-v1.yml --limit 5
-
-# 下载产物
-gh run download <run-number> --name openwrt-tr3600-v1-<run-number>
-```
-
-或在仓库 Actions 页面点 `Build OpenWrt for Cudy TR3600 v1` → Run workflow。
-
-构建成功后会自动创建 Release `build-<运行编号>`，附件包含 sysupgrade、initramfs、包清单和校验和，正文写入构建来源。
-
 ## 已知事项
 
 - 仅支持 TR3600 v1（MT7987B + MT7990AN）
-- 软件源版本固定为 25.12.6，上游发新版需改 `config.seed` 里的 `CONFIG_VERSION_REPO`；kmod 类包与本固件内核 ABI 不一致时装不上属正常
+- kmod 类包与本固件内核 ABI 不一致时装不上属正常
 - 断电重启会回落到构建时间（拿到 WAN DNS 后 NTP 自动校正）
 - 硬件管家的风扇档位走内核 cooling device，与 DTS 温控共用同一个接口，手动设置会被温度阈值再次覆盖
 - 默认 WiFi 是开放网络（无密码），确认能用后立刻在 LuCI 里加密码或关闭无线

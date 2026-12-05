@@ -7,10 +7,9 @@ on:
       - '**.md'
 
 env:
-  # 所有外部依赖固定到提交，避免上游更新导致同一份配置编出不同结果
+  # 设备补丁与修复补丁固定到提交，避免上游更新导致同一份配置编出不同结果
   DEVICE_SUPPORT_COMMIT: 046aec0dccd90f5a156cb8e9725c121c81955dd3
   FIXES_COMMIT: a9aa917c3a3fe3a2fb88572b77aea4f48a635549
-  VANTAGE_COMMIT: a2e2eec03371fcd48824892301604bda8813d419
   DEVICE_FIXES_PATCH: https://raw.githubusercontent.com/hyqhyq3/openwrt-cudy-tr3600/a9aa917c3a3fe3a2fb88572b77aea4f48a635549/cudy-tr3600-v1-fixes.patch
   # 当前固件约 22 MiB，超 60 MiB 视为回归
   MAX_IMAGE_BYTES: 62914560
@@ -38,25 +37,70 @@ jobs:
             gettext git libncurses-dev libssl-dev rsync unzip zlib1g-dev \
             file wget curl xz-utils libelf-dev swig ca-certificates cpio time
 
+      - name: 选择稳定分支与软件源
+        run: |
+          # 稳定分支形如 openwrt-YY.MM，只认已发布正式版的系列
+          branches=$(git ls-remote --heads https://github.com/openwrt/openwrt.git 'refs/heads/openwrt-*' \
+            | sed 's#.*refs/heads/openwrt-##' | grep -E '^[0-9]{2}[.][0-9]{2}$' \
+            | sort -t. -k1,1nr -k2,2nr)
+
+          branch=""
+          for v in $branches; do
+            if git ls-remote --tags https://github.com/openwrt/openwrt.git "refs/tags/v$v.*" \
+                 | grep -qE "refs/tags/v$v[.][0-9]+$"; then
+              branch="$v"; break
+            fi
+          done
+          [ -n "$branch" ] || { echo "找不到已发布的稳定分支"; exit 1; }
+
+          # 该系列最新补丁版本，腾讯云镜像优先，官方源兜底
+          rel=""; repo=""
+          for base in https://mirrors.cloud.tencent.com/openwrt https://downloads.openwrt.org; do
+            rel=$(curl -fsSL "$base/releases/" \
+              | grep -oE "href=\"$branch[.][0-9]+/\"" | sed 's/href="//;s#/"##' \
+              | sort -t. -k3,3n | tail -1)
+            [ -n "$rel" ] && { repo="$base"; break; }
+          done
+          [ -n "$rel" ] || { echo "找不到 $branch 系列的软件源"; exit 1; }
+
+          echo "BRANCH=$branch" >> "$GITHUB_ENV"
+          echo "REL=$rel" >> "$GITHUB_ENV"
+          echo "REPO=$repo" >> "$GITHUB_ENV"
+          echo "分支 openwrt-$branch，软件源 $repo/releases/$rel"
+
       - name: 取源码并打设备补丁
         run: |
-          git clone --depth 1 -b openwrt-25.12 https://github.com/openwrt/openwrt.git
+          git clone --depth 1 -b "openwrt-$BRANCH" https://github.com/openwrt/openwrt.git
           cd openwrt
 
           # 上游已支持该设备就不再打补丁
+          upstream=0
           if grep -q cudy_tr3600-v1 target/linux/mediatek/image/filogic.mk; then
+            upstream=1
             echo "上游已包含 TR3600 支持，跳过设备补丁"
           else
             curl -fsSL -o /tmp/device.patch \
               "https://github.com/openwrt/openwrt/commit/$DEVICE_SUPPORT_COMMIT.patch"
-            git apply -v --3way /tmp/device.patch || patch -p1 --fuzz=3 < /tmp/device.patch
+            if git apply --check --3way /tmp/device.patch 2>/dev/null; then
+              git apply -v --3way /tmp/device.patch
+            elif patch -p1 --dry-run --fuzz=3 < /tmp/device.patch >/dev/null 2>&1; then
+              patch -p1 --fuzz=3 < /tmp/device.patch
+            else
+              echo "设备补丁打不上 openwrt-$BRANCH"; exit 1
+            fi
           fi
 
           # 社区真机修复：LED 颜色、风扇 PWM、温控档位、WiFi MAC 布局
           curl -fsSL -o /tmp/fixes.patch "$DEVICE_FIXES_PATCH"
-          if ! { git apply -v --3way /tmp/fixes.patch ||
-                 patch -p1 --forward --fuzz=3 < /tmp/fixes.patch; }; then
-            echo "警告: 修复补丁未应用，可能是上游已包含"
+          if git apply --check --3way /tmp/fixes.patch 2>/dev/null; then
+            git apply -v --3way /tmp/fixes.patch
+          elif patch -p1 --dry-run --fuzz=3 < /tmp/fixes.patch >/dev/null 2>&1; then
+            patch -p1 --fuzz=3 < /tmp/fixes.patch
+          elif [ "$upstream" = 1 ]; then
+            # 上游已支持设备时，修复可能已随之合并
+            echo "警告: 修复补丁未应用，按上游已包含处理"
+          else
+            echo "修复补丁打不上 openwrt-$BRANCH"; exit 1
           fi
 
           grep -q cudy_tr3600-v1 target/linux/mediatek/image/filogic.mk \
@@ -75,31 +119,47 @@ jobs:
           # 构建时刻，作为无 RTC 时的启动时间兜底
           TZ=UTC0 date -u '+%Y-%m-%d %H:%M:%S' > openwrt/files/etc/build_time
 
+          # 软件源随所选分支与版本生成
+          mkdir -p openwrt/files/etc/apk/repositories.d
+          cat > openwrt/files/etc/apk/repositories.d/distfeeds.list <<EOF
+          $REPO/releases/$REL/targets/mediatek/filogic/packages/packages.adb
+          $REPO/releases/$REL/packages/aarch64_cortex-a53/base/packages.adb
+          $REPO/releases/$REL/packages/aarch64_cortex-a53/luci/packages.adb
+          $REPO/releases/$REL/packages/aarch64_cortex-a53/packages/packages.adb
+          $REPO/releases/$REL/packages/aarch64_cortex-a53/routing/packages.adb
+          $REPO/releases/$REL/packages/aarch64_cortex-a53/telephony/packages.adb
+          EOF
+
+          # nikki 第三方源只提供部分分支，无对应目录时留空
+          if curl -fsS -o /dev/null \
+               "https://nikkinikki.pages.dev/openwrt-$BRANCH/aarch64_cortex-a53/nikki/packages.adb"; then
+            echo "https://nikkinikki.pages.dev/openwrt-$BRANCH/aarch64_cortex-a53/nikki/packages.adb" \
+              > openwrt/files/etc/apk/repositories.d/customfeeds.list
+          else
+            echo "警告: nikki 源没有 openwrt-$BRANCH，清空 customfeeds.list"
+            : > openwrt/files/etc/apk/repositories.d/customfeeds.list
+          fi
+
       - name: 更新软件源
         run: |
           cd openwrt
           echo 'src-git vantage https://github.com/anothaDev/luci-theme-vantage.git;main' \
             >> feeds.conf.default
           ./scripts/feeds update -a
-
-          # 主题固定到提交，不跟 main 漂移
-          git -C feeds/vantage fetch --depth 1 origin "$VANTAGE_COMMIT" ||
-            git -C feeds/vantage fetch origin
-          git -C feeds/vantage checkout -q "$VANTAGE_COMMIT"
-          echo "theme-vantage @ $(git -C feeds/vantage rev-parse --short HEAD)"
-
           ./scripts/feeds install -a
+          echo "theme-vantage @ $(git -C feeds/vantage rev-parse --short HEAD)"
 
       - name: 应用配置并检查
         run: |
           cd openwrt
           cp ../config.seed .config
+          sed -i "s#^CONFIG_VERSION_REPO=.*#CONFIG_VERSION_REPO=\"$REPO/releases/$REL\"#" .config
           make defconfig
 
           grep -q 'CONFIG_TARGET_mediatek_filogic_DEVICE_cudy_tr3600-v1=y' .config \
             || { echo "设备配置丢失"; exit 1; }
-          grep -q 'mirrors.cloud.tencent.com' .config \
-            || echo "警告: 软件源未生效"
+          grep -qF "releases/$REL" .config \
+            || { echo "软件源未生效"; exit 1; }
 
           missing=0
           for p in luci-app-usb-tethering luci-app-tr3600-manager luci-theme-vantage \
@@ -113,10 +173,11 @@ jobs:
         run: |
           cd openwrt
           {
-            echo "openwrt: openwrt-25.12 @ $(git rev-parse HEAD)"
+            echo "openwrt: openwrt-$BRANCH @ $(git rev-parse HEAD)"
+            echo "feeds: $REPO/releases/$REL"
             echo "device-support: $DEVICE_SUPPORT_COMMIT"
             echo "device-fixes: $FIXES_COMMIT"
-            echo "theme-vantage: $VANTAGE_COMMIT"
+            echo "theme-vantage: $(git -C feeds/vantage rev-parse --short HEAD)"
             echo "config-seed-sha256: $(sha256sum ../config.seed | cut -d' ' -f1)"
             echo "local-packages:"
             for m in ../packages/*/Makefile; do
@@ -143,12 +204,12 @@ jobs:
           [ "$size" -lt "$MAX_IMAGE_BYTES" ] \
             || { echo "固件超过单槽上限 $((MAX_IMAGE_BYTES / 1024 / 1024)) MiB"; exit 1; }
 
-          # 版本号：从构建树的实际版本文件读（openwrt-25.12 分支）
-          rel=$(cat version 2>/dev/null | tr -d '[:space:]')
-          [ -z "$rel" ] && rel=$(sed -n 's/^DISTRIB_RELEASE='\''//;s/'\''$//p' staging_dir/target-*/*/root-*/etc/openwrt_release 2>/dev/null | head -1)
-          [ -z "$rel" ] && rel="25.12-SNAPSHOT"
-          echo "version=$rel" >> "$GITHUB_ENV"
-          echo "版本号: $rel"
+          # 版本号：从构建树的实际版本文件读，分支上通常是 SNAPSHOT
+          distrel=$(cat version 2>/dev/null | tr -d '[:space:]')
+          [ -z "$distrel" ] && distrel=$(sed -n 's/^DISTRIB_RELEASE='\''//;s/'\''$//p' staging_dir/target-*/*/root-*/etc/openwrt_release 2>/dev/null | head -1)
+          [ -z "$distrel" ] && distrel="$BRANCH-SNAPSHOT"
+          echo "version=$distrel" >> "$GITHUB_ENV"
+          echo "版本号: $distrel"
 
       - name: 上传固件
         uses: actions/upload-artifact@v4
