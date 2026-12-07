@@ -2,7 +2,7 @@
 
 ## 版本
 
-- 基底：OpenWrt 稳定分支（当前 25.12 / Linux 6.12）
+- 基底：OpenWrt 正式发布 tag `v25.12.x`（构建时取软件源对应的最新 25.12.x，Linux 6.12）
 - 设备支持：PR #24596，固定提交 `046aec0d`
 - 修复补丁：hyqhyq3 的真机修复（LED 颜色、风扇 PWM 与温控档位、WiFi MAC 布局）
 - 官方尚未支持该设备，`openwrt-25.12` 与 snapshot 均无 `cudy_tr3600-v1` 目标

@@ -70,7 +70,8 @@ jobs:
 
       - name: 取源码并打设备补丁
         run: |
-          git clone --depth 1 -b "openwrt-$BRANCH" https://github.com/openwrt/openwrt.git
+          # 源码取发布 tag，内核与 apk 源里的 kmod 严格同版本
+          git clone --depth 1 -b "v$REL" https://github.com/openwrt/openwrt.git
           cd openwrt
 
           # 上游已支持该设备就不再打补丁
@@ -86,7 +87,7 @@ jobs:
             elif patch -p1 --dry-run --fuzz=3 < /tmp/device.patch >/dev/null 2>&1; then
               patch -p1 --fuzz=3 < /tmp/device.patch
             else
-              echo "设备补丁打不上 openwrt-$BRANCH"; exit 1
+              echo "设备补丁打不上 v$REL"; exit 1
             fi
           fi
 
@@ -100,7 +101,7 @@ jobs:
             # 上游已支持设备时，修复可能已随之合并
             echo "警告: 修复补丁未应用，按上游已包含处理"
           else
-            echo "修复补丁打不上 openwrt-$BRANCH"; exit 1
+            echo "修复补丁打不上 v$REL"; exit 1
           fi
 
           grep -q cudy_tr3600-v1 target/linux/mediatek/image/filogic.mk \
@@ -177,7 +178,7 @@ jobs:
         run: |
           cd openwrt
           {
-            echo "openwrt: openwrt-$BRANCH @ $(git rev-parse HEAD)"
+            echo "openwrt: v$REL @ $(git rev-parse HEAD)"
             echo "feeds: $REPO/releases/$REL"
             echo "device-support: $DEVICE_SUPPORT_COMMIT"
             echo "device-fixes: $FIXES_COMMIT"
@@ -208,12 +209,9 @@ jobs:
           [ "$size" -lt "$MAX_IMAGE_BYTES" ] \
             || { echo "固件超过单槽上限 $((MAX_IMAGE_BYTES / 1024 / 1024)) MiB"; exit 1; }
 
-          # 版本号：从构建树的实际版本文件读，分支上通常是 SNAPSHOT
-          distrel=$(cat version 2>/dev/null | tr -d '[:space:]')
-          [ -z "$distrel" ] && distrel=$(sed -n 's/^DISTRIB_RELEASE='\''//;s/'\''$//p' staging_dir/target-*/*/root-*/etc/openwrt_release 2>/dev/null | head -1)
-          [ -z "$distrel" ] && distrel="$BRANCH-SNAPSHOT"
-          echo "version=$distrel" >> "$GITHUB_ENV"
-          echo "版本号: $distrel"
+          # 版本号取自软件源对应的发布版本，树里的 version 只有 revision
+          echo "version=$REL" >> "$GITHUB_ENV"
+          echo "版本号: $REL"
 
       - name: 上传固件
         uses: actions/upload-artifact@v4
