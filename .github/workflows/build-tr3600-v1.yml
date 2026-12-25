@@ -112,6 +112,13 @@ jobs:
           mkdir -p openwrt/package
           cp -r packages/* openwrt/package/
 
+          # MaoFan 主题与仪表盘，取默认分支最新的四个包
+          git clone -q --depth 1 https://github.com/huladabang/luci-theme-maofan.git /tmp/maofan
+          echo "MAOFAN_COMMIT=$(git -C /tmp/maofan rev-parse HEAD)" >> "$GITHUB_ENV"
+          for d in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+            cp -r "/tmp/maofan/packages/$d" openwrt/package/
+          done
+
           mkdir -p openwrt/files/etc/uci-defaults
           cp uci-defaults/* openwrt/files/etc/uci-defaults/
           cp -r files/. openwrt/files/
@@ -168,6 +175,7 @@ jobs:
 
           missing=0
           for p in luci-app-usb-tethering luci-app-tr3600-manager luci-theme-vantage \
+                   luci-theme-maofan luci-app-maofan maofan-data maofan-stun \
                    ppp-mod-pppoe kmod-pppoe luci-proto-ppp nlbwmon luci-app-nlbwmon \
                    wpad-mbedtls kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-dummy; do
             grep -q "CONFIG_PACKAGE_$p=y" .config || { echo "缺少包: $p"; missing=1; }
@@ -183,6 +191,7 @@ jobs:
             echo "device-support: $DEVICE_SUPPORT_COMMIT"
             echo "device-fixes: $FIXES_COMMIT"
             echo "theme-vantage: $(git -C feeds/vantage rev-parse --short HEAD)"
+            echo "theme-maofan: $MAOFAN_COMMIT"
             echo "config-seed-sha256: $(sha256sum ../config.seed | cut -d' ' -f1)"
             echo "local-packages:"
             for m in ../packages/*/Makefile; do

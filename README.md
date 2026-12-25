@@ -28,7 +28,7 @@ packages/                    # 本地第三方插件源码
 | 终端与工具 | ttyd、htop、nano |
 | 网络调试 | tcpdump、nmap-full（含 NSE 脚本）、avahi-browse/avahi-resolve（含 daemon） |
 | 流量统计 | nlbwmon，按主机统计上传/下载（数据库在 `/etc/nlbwmon`，限 3000 条 / 4 代、压缩） |
-| 主题 | Vantage |
+| 主题 | Vantage（默认）、MaoFan（可切换，含家庭网络仪表盘） |
 
 ## 默认配置
 
@@ -82,3 +82,4 @@ ssh root@192.168.10.1 'sysupgrade -v /tmp/fw.bin'
 - 默认 WiFi 是开放网络（无密码），确认能用后立刻在 LuCI 里加密码或关闭无线
 - 默认国家码 `CN`，在其他地区要改（`uci set wireless.radioX.country=XX`），否则当地允许的信道与 5G 高段可能起不来
 - 256MB NAND 双镜像，单槽可用约 100-110MB
+- MaoFan 的 `luci-app-maofan` 会覆盖 LuCI 首页为它的概览页；默认主题仍是 Vantage，需到 LuCI 里切换；其采集进程每 3 秒采样一次（`/etc/config/maofan` 的 `interval` 可调大）
